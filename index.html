@@ -1,0 +1,725 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>말벌 피하기 미니게임</title>
+  <style>
+    * { box-sizing: border-box; user-select: none; }
+    body {
+      margin: 0;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      min-height: 100vh;
+      background: linear-gradient(180deg, #dbeafe 0%, #fef9c3 100%);
+      font-family: -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", sans-serif;
+      color: #1f2937;
+    }
+    h1 { margin: 0 0 8px; font-size: 24px; }
+    .hud {
+      display: flex;
+      gap: 20px;
+      margin-bottom: 10px;
+      font-size: 17px;
+      font-weight: 700;
+      background: rgba(255, 255, 255, 0.85);
+      padding: 8px 18px;
+      border-radius: 999px;
+      box-shadow: 0 2px 8px rgba(0,0,0,0.08);
+    }
+    canvas {
+      background: linear-gradient(180deg, #bae6fd 0%, #e0f2fe 78%, #86efac 78%, #4ade80 100%);
+      border: 3px solid #374151;
+      border-radius: 16px;
+      box-shadow: 0 10px 25px rgba(0,0,0,0.15);
+    }
+    .controls {
+      margin-top: 12px;
+      display: flex;
+      gap: 10px;
+      align-items: center;
+    }
+    button {
+      padding: 10px 20px;
+      font-size: 15px;
+      font-weight: 700;
+      border: none;
+      border-radius: 10px;
+      background: #f59e0b;
+      color: #fff;
+      cursor: pointer;
+      box-shadow: 0 3px 0 #b45309;
+    }
+    button:active { transform: translateY(2px); box-shadow: 0 1px 0 #b45309; }
+    .hint { font-size: 13px; color: #4b5563; margin-top: 6px; }
+  </style>
+</head>
+<body>
+  <h1>🐝 말벌 피하기 대작전</h1>
+  <div class="hud">
+    <span>점수: <span id="score">0</span></span>
+    <span>최고 기록: <span id="best">0</span></span>
+  </div>
+  <canvas id="game" width="400" height="520"></canvas>
+  <div class="controls">
+    <button onclick="resetGame()">다시 시작 (Space)</button>
+  </div>
+  <div class="hint">방향키 ← → ↑ ↓ 로 이동해 말벌을 피하세요!</div>
+
+  <script>
+    const canvas = document.getElementById('game');
+    const ctx = canvas.getContext('2d');
+    const scoreEl = document.getElementById('score');
+    const bestEl = document.getElementById('best');
+
+    let player, wasps, tears, keys = {}, score, best = 0, gameOver, frame, hitFrame;
+
+    document.addEventListener('keydown', e => {
+      keys[e.key] = true;
+      if (e.code === 'Space' && gameOver) resetGame();
+    });
+    document.addEventListener('keyup', e => { keys[e.key] = false; });
+
+    function resetGame() {
+      player = { x: 200, y: 445, r: 22, speed: 5.2, dir: 1 };
+      wasps = [];
+      tears = [];
+      score = 0;
+      gameOver = false;
+      frame = 0;
+      hitFrame = 0;
+      scoreEl.textContent = 0;
+    }
+
+    function spawnWasp() {
+      const level = 1 + score * 0.025;
+      const fromSide = Math.random() < 0.35;
+      if (fromSide) {
+        const left = Math.random() < 0.5;
+        wasps.push({
+          x: left ? -20 : canvas.width + 20,
+          y: 80 + Math.random() * 340,
+          vx: (left ? 1 : -1) * (2.5 + Math.random() * 2.2) * Math.min(level, 2.2),
+          vy: 1.2 + Math.random() * 1.8,
+          r: 15,
+          wing: Math.random() * 10
+        });
+      } else {
+        wasps.push({
+          x: 25 + Math.random() * (canvas.width - 50),
+          y: -25,
+          vx: (Math.random() - 0.5) * 2.4,
+          vy: (2.8 + Math.random() * 2.4) * Math.min(level, 2.4),
+          r: 15,
+          wing: Math.random() * 10
+        });
+      }
+    }
+
+    function update() {
+      frame++;
+      if (!gameOver) {
+        if (keys['ArrowLeft']) { player.x -= player.speed; player.dir = -1; }
+        if (keys['ArrowRight']) { player.x += player.speed; player.dir = 1; }
+        if (keys['ArrowUp']) { player.y -= player.speed; }
+        if (keys['ArrowDown']) { player.y += player.speed; }
+
+        player.x = Math.max(player.r + 6, Math.min(canvas.width - player.r - 6, player.x));
+        player.y = Math.max(80, Math.min(canvas.height - player.r - 8, player.y));
+
+        const spawnRate = Math.max(14, 38 - Math.floor(score / 4));
+        if (frame % spawnRate === 0) spawnWasp();
+
+        for (let i = wasps.length - 1; i >= 0; i--) {
+          const w = wasps[i];
+          w.x += w.vx + Math.sin(frame * 0.15 + w.wing) * 1.1;
+          w.y += w.vy;
+          w.wing += 0.6;
+
+          const dx = w.x - player.x;
+          const dy = w.y - player.y;
+          const dist = Math.hypot(dx, dy);
+          if (dist < w.r + player.r - 4) {
+            gameOver = true;
+            hitFrame = 0;
+            if (score > best) {
+              best = score;
+              bestEl.textContent = best;
+            }
+          }
+
+          if (w.y > canvas.height + 40 || w.x < -60 || w.x > canvas.width + 60) {
+            wasps.splice(i, 1);
+            if (!gameOver) {
+              score++;
+              scoreEl.textContent = score;
+            }
+          }
+        }
+      } else {
+        hitFrame++;
+        if (hitFrame % 5 === 0) {
+          tears.push({ x: player.x - 16, y: player.y - 4, vx: -1.8 - Math.random() * 1.5, vy: -1.5 - Math.random() * 1.5 });
+          tears.push({ x: player.x + 16, y: player.y - 4, vx: 1.8 + Math.random() * 1.5, vy: -1.5 - Math.random() * 1.5 });
+        }
+        tears.forEach(t => {
+          t.x += t.vx;
+          t.y += t.vy;
+          t.vy += 0.25;
+        });
+        tears = tears.filter(t => t.y < canvas.height + 20);
+      }
+    }
+
+    function drawWasp(w) {
+      ctx.save();
+      ctx.translate(w.x, w.y);
+
+      // 날개
+      const wingFlap = Math.sin(w.wing) * 5;
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.82)';
+      ctx.beginPath();
+      ctx.ellipse(-9, -8 + wingFlap * 0.3, 10, 5, -0.4, 0, Math.PI * 2);
+      ctx.ellipse(9, -8 - wingFlap * 0.3, 10, 5, 0.4, 0, Math.PI * 2);
+      ctx.fill();
+
+      // 침
+      ctx.fillStyle = '#111827';
+      ctx.beginPath();
+      ctx.moveTo(-4, 14);
+      ctx.lineTo(4, 14);
+      ctx.lineTo(0, 23);
+      ctx.closePath();
+      ctx.fill();
+
+      // 몸통 (노랑+검정 줄무늬)
+      ctx.fillStyle = '#facc15';
+      ctx.beginPath();
+      ctx.ellipse(0, 2, 13, 15, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.lineWidth = 2;
+      ctx.strokeStyle = '#1f2937';
+      ctx.stroke();
+
+      ctx.fillStyle = '#1f2937';
+      ctx.fillRect(-11, -2, 22, 4);
+      ctx.fillRect(-10, 6, 20, 4);
+
+      // 사나운 눈
+      ctx.fillStyle = '#dc2626';
+      ctx.beginPath();
+      ctx.arc(-5, -6, 3, 0, Math.PI * 2);
+      ctx.arc(5, -6, 3, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.restore();
+    }
+
+    function drawPlayer() {
+      ctx.save();
+      ctx.translate(player.x, player.y);
+
+      if (!gameOver) {
+        // 일반 상태 주인공 NPC
+        ctx.fillStyle = '#3b82f6';
+        ctx.beginPath();
+        ctx.roundRect(-14, 14, 28, 22, 8);
+        ctx.fill();
+
+        // 얼굴
+        ctx.fillStyle = '#fde68a';
+        ctx.beginPath();
+        ctx.arc(0, 0, player.r, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.lineWidth = 2.5;
+        ctx.strokeStyle = '#92400e';
+        ctx.stroke();
+
+        // 머리카락
+        ctx.fillStyle = '#1f2937';
+        ctx.beginPath();
+        ctx.arc(0, -5, player.r, Math.PI, Math.PI * 2);
+        ctx.fill();
+
+        // 눈 & 미소
+        const eyeOffset = player.dir * 3;
+        ctx.fillStyle = '#111827';
+        ctx.beginPath();
+        ctx.arc(-7 + eyeOffset, -2, 2.8, 0, Math.PI * 2);
+        ctx.arc(7 + eyeOffset, -2, 2.8, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.beginPath();
+        ctx.arc(eyeOffset, 5, 5, 0.1 * Math.PI, 0.9 * Math.PI);
+        ctx.stroke();
+      } else {
+        // 말벌에 쏘여서 퉁퉁 붓고 엉엉 우는 상태
+        const swell = Math.min(14, hitFrame * 0.6);
+        const shake = hitFrame < 25 ? Math.sin(hitFrame * 1.8) * 3 : 0;
+        ctx.translate(shake, 0);
+
+        // 몸통
+        ctx.fillStyle = '#3b82f6';
+        ctx.beginPath();
+        ctx.roundRect(-16, 20, 32, 22, 8);
+        ctx.fill();
+
+        // 퉁퉁 부어오른 울퉁불퉁 얼굴 & 볼
+        ctx.fillStyle = '#fca5a5';
+        ctx.beginPath();
+        ctx.arc(0, 0, player.r + swell, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.lineWidth = 3;
+        ctx.strokeStyle = '#b91c1c';
+        ctx.stroke();
+
+        // 양볼 퉁퉁 혹
+        ctx.fillStyle = '#f87171';
+        ctx.beginPath();
+        ctx.arc(-16 - swell * 0.4, 6, 11 + swell * 0.3, 0, Math.PI * 2);
+        ctx.arc(16 + swell * 0.4, 6, 11 + swell * 0.3, 0, Math.PI * 2);
+        ctx.fill();
+
+        // 찡그린 눈 (> <)
+        ctx.strokeStyle = '#450a0a';
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.moveTo(-16, -8); ctx.lineTo(-8, -3); ctx.lineTo(-16, 2);
+        ctx.moveTo(16, -8); ctx.lineTo(8, -3); ctx.lineTo(16, 2);
+        ctx.stroke();
+
+        // 엉엉 벌린 입
+        ctx.fillStyle = '#7f1d1d';
+        ctx.beginPath();
+        ctx.ellipse(0, 12, 10 + swell * 0.2, 8 + Math.sin(hitFrame * 0.4) * 2, 0, 0, Math.PI * 2);
+        ctx.fill();
+
+        // 혀
+        ctx.fillStyle = '#fb7185';
+        ctx.beginPath();
+        ctx.arc(0, 15, 5, 0, Math.PI, true);
+        ctx.fill();
+      }
+
+      ctx.restore();
+    }
+
+    function draw() {
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+      // 구름 배경
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.75)';
+      ctx.beginPath();
+      ctx.arc(70, 65, 22, 0, Math.PI * 2);
+      ctx.arc(95, 60, 28, 0, Math.PI * 2);
+      ctx.arc(122, 66, 20, 0, Math.PI * 2);
+      ctx.arc(290, 95, 20, 0, Math.PI * 2);
+      ctx.arc(315, 90, 25, 0, Math.PI * 2);
+      ctx.fill();
+
+      wasps.forEach(drawWasp);
+      drawPlayer();
+
+      // 엉엉 눈물 방울
+      ctx.fillStyle = '#38bdf8';
+      tears.forEach(t => {
+        ctx.beginPath();
+        ctx.arc(t.x, t.y, 4.5, 0, Math.PI * 2);
+        ctx.fill();
+      });
+
+      if (gameOver) {
+        ctx.fillStyle = 'rgba(17, 24, 39, 0.55)';
+        ctx.fillRect(25, 130, canvas.width - 50, 155);
+        ctx.strokeStyle = '#fbbf24';
+        ctx.lineWidth = 3;
+        ctx.strokeRect(25, 130, canvas.width - 50, 155);
+
+        ctx.fillStyle = '#fef08a';
+        ctx.font = 'bold 28px sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillText('아야! 말벌에 쏘였다! 😭', canvas.width / 2, 180);
+
+        ctx.fillStyle = '#ffffff';
+        ctx.font = 'bold 18px sans-serif';
+        ctx.fillText('얼굴이 퉁퉁 부어서 엉엉 우는 중...', canvas.width / 2, 215);
+        ctx.fillText('최종 점수: ' + score + '점', canvas.width / 2, 252);
+      }
+    }
+
+    function loop() {
+      update();
+      draw();
+      requestAnimationFrame(loop);
+    }
+
+    resetGame();
+    loop();
+  </script>
+</body>
+</html>
+EOFcat << 'EOF' > index.html
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>말벌 피하기 미니게임</title>
+  <style>
+    * { box-sizing: border-box; user-select: none; }
+    body {
+      margin: 0;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      min-height: 100vh;
+      background: linear-gradient(180deg, #dbeafe 0%, #fef9c3 100%);
+      font-family: -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", sans-serif;
+      color: #1f2937;
+    }
+    h1 { margin: 0 0 8px; font-size: 24px; }
+    .hud {
+      display: flex;
+      gap: 20px;
+      margin-bottom: 10px;
+      font-size: 17px;
+      font-weight: 700;
+      background: rgba(255, 255, 255, 0.85);
+      padding: 8px 18px;
+      border-radius: 999px;
+      box-shadow: 0 2px 8px rgba(0,0,0,0.08);
+    }
+    canvas {
+      background: linear-gradient(180deg, #bae6fd 0%, #e0f2fe 78%, #86efac 78%, #4ade80 100%);
+      border: 3px solid #374151;
+      border-radius: 16px;
+      box-shadow: 0 10px 25px rgba(0,0,0,0.15);
+    }
+    .controls {
+      margin-top: 12px;
+      display: flex;
+      gap: 10px;
+      align-items: center;
+    }
+    button {
+      padding: 10px 20px;
+      font-size: 15px;
+      font-weight: 700;
+      border: none;
+      border-radius: 10px;
+      background: #f59e0b;
+      color: #fff;
+      cursor: pointer;
+      box-shadow: 0 3px 0 #b45309;
+    }
+    button:active { transform: translateY(2px); box-shadow: 0 1px 0 #b45309; }
+    .hint { font-size: 13px; color: #4b5563; margin-top: 6px; }
+  </style>
+</head>
+<body>
+  <h1>🐝 말벌 피하기 대작전</h1>
+  <div class="hud">
+    <span>점수: <span id="score">0</span></span>
+    <span>최고 기록: <span id="best">0</span></span>
+  </div>
+  <canvas id="game" width="400" height="520"></canvas>
+  <div class="controls">
+    <button onclick="resetGame()">다시 시작 (Space)</button>
+  </div>
+  <div class="hint">방향키 ← → ↑ ↓ 로 이동해 말벌을 피하세요!</div>
+
+  <script>
+    const canvas = document.getElementById('game');
+    const ctx = canvas.getContext('2d');
+    const scoreEl = document.getElementById('score');
+    const bestEl = document.getElementById('best');
+
+    let player, wasps, tears, keys = {}, score, best = 0, gameOver, frame, hitFrame;
+
+    document.addEventListener('keydown', e => {
+      keys[e.key] = true;
+      if (e.code === 'Space' && gameOver) resetGame();
+    });
+    document.addEventListener('keyup', e => { keys[e.key] = false; });
+
+    function resetGame() {
+      player = { x: 200, y: 445, r: 22, speed: 5.2, dir: 1 };
+      wasps = [];
+      tears = [];
+      score = 0;
+      gameOver = false;
+      frame = 0;
+      hitFrame = 0;
+      scoreEl.textContent = 0;
+    }
+
+    function spawnWasp() {
+      const level = 1 + score * 0.025;
+      const fromSide = Math.random() < 0.35;
+      if (fromSide) {
+        const left = Math.random() < 0.5;
+        wasps.push({
+          x: left ? -20 : canvas.width + 20,
+          y: 80 + Math.random() * 340,
+          vx: (left ? 1 : -1) * (2.5 + Math.random() * 2.2) * Math.min(level, 2.2),
+          vy: 1.2 + Math.random() * 1.8,
+          r: 15,
+          wing: Math.random() * 10
+        });
+      } else {
+        wasps.push({
+          x: 25 + Math.random() * (canvas.width - 50),
+          y: -25,
+          vx: (Math.random() - 0.5) * 2.4,
+          vy: (2.8 + Math.random() * 2.4) * Math.min(level, 2.4),
+          r: 15,
+          wing: Math.random() * 10
+        });
+      }
+    }
+
+    function update() {
+      frame++;
+      if (!gameOver) {
+        if (keys['ArrowLeft']) { player.x -= player.speed; player.dir = -1; }
+        if (keys['ArrowRight']) { player.x += player.speed; player.dir = 1; }
+        if (keys['ArrowUp']) { player.y -= player.speed; }
+        if (keys['ArrowDown']) { player.y += player.speed; }
+
+        player.x = Math.max(player.r + 6, Math.min(canvas.width - player.r - 6, player.x));
+        player.y = Math.max(80, Math.min(canvas.height - player.r - 8, player.y));
+
+        const spawnRate = Math.max(14, 38 - Math.floor(score / 4));
+        if (frame % spawnRate === 0) spawnWasp();
+
+        for (let i = wasps.length - 1; i >= 0; i--) {
+          const w = wasps[i];
+          w.x += w.vx + Math.sin(frame * 0.15 + w.wing) * 1.1;
+          w.y += w.vy;
+          w.wing += 0.6;
+
+          const dx = w.x - player.x;
+          const dy = w.y - player.y;
+          const dist = Math.hypot(dx, dy);
+          if (dist < w.r + player.r - 4) {
+            gameOver = true;
+            hitFrame = 0;
+            if (score > best) {
+              best = score;
+              bestEl.textContent = best;
+            }
+          }
+
+          if (w.y > canvas.height + 40 || w.x < -60 || w.x > canvas.width + 60) {
+            wasps.splice(i, 1);
+            if (!gameOver) {
+              score++;
+              scoreEl.textContent = score;
+            }
+          }
+        }
+      } else {
+        hitFrame++;
+        if (hitFrame % 5 === 0) {
+          tears.push({ x: player.x - 16, y: player.y - 4, vx: -1.8 - Math.random() * 1.5, vy: -1.5 - Math.random() * 1.5 });
+          tears.push({ x: player.x + 16, y: player.y - 4, vx: 1.8 + Math.random() * 1.5, vy: -1.5 - Math.random() * 1.5 });
+        }
+        tears.forEach(t => {
+          t.x += t.vx;
+          t.y += t.vy;
+          t.vy += 0.25;
+        });
+        tears = tears.filter(t => t.y < canvas.height + 20);
+      }
+    }
+
+    function drawWasp(w) {
+      ctx.save();
+      ctx.translate(w.x, w.y);
+
+      // 날개
+      const wingFlap = Math.sin(w.wing) * 5;
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.82)';
+      ctx.beginPath();
+      ctx.ellipse(-9, -8 + wingFlap * 0.3, 10, 5, -0.4, 0, Math.PI * 2);
+      ctx.ellipse(9, -8 - wingFlap * 0.3, 10, 5, 0.4, 0, Math.PI * 2);
+      ctx.fill();
+
+      // 침
+      ctx.fillStyle = '#111827';
+      ctx.beginPath();
+      ctx.moveTo(-4, 14);
+      ctx.lineTo(4, 14);
+      ctx.lineTo(0, 23);
+      ctx.closePath();
+      ctx.fill();
+
+      // 몸통 (노랑+검정 줄무늬)
+      ctx.fillStyle = '#facc15';
+      ctx.beginPath();
+      ctx.ellipse(0, 2, 13, 15, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.lineWidth = 2;
+      ctx.strokeStyle = '#1f2937';
+      ctx.stroke();
+
+      ctx.fillStyle = '#1f2937';
+      ctx.fillRect(-11, -2, 22, 4);
+      ctx.fillRect(-10, 6, 20, 4);
+
+      // 사나운 눈
+      ctx.fillStyle = '#dc2626';
+      ctx.beginPath();
+      ctx.arc(-5, -6, 3, 0, Math.PI * 2);
+      ctx.arc(5, -6, 3, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.restore();
+    }
+
+    function drawPlayer() {
+      ctx.save();
+      ctx.translate(player.x, player.y);
+
+      if (!gameOver) {
+        // 일반 상태 주인공 NPC
+        ctx.fillStyle = '#3b82f6';
+        ctx.beginPath();
+        ctx.roundRect(-14, 14, 28, 22, 8);
+        ctx.fill();
+
+        // 얼굴
+        ctx.fillStyle = '#fde68a';
+        ctx.beginPath();
+        ctx.arc(0, 0, player.r, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.lineWidth = 2.5;
+        ctx.strokeStyle = '#92400e';
+        ctx.stroke();
+
+        // 머리카락
+        ctx.fillStyle = '#1f2937';
+        ctx.beginPath();
+        ctx.arc(0, -5, player.r, Math.PI, Math.PI * 2);
+        ctx.fill();
+
+        // 눈 & 미소
+        const eyeOffset = player.dir * 3;
+        ctx.fillStyle = '#111827';
+        ctx.beginPath();
+        ctx.arc(-7 + eyeOffset, -2, 2.8, 0, Math.PI * 2);
+        ctx.arc(7 + eyeOffset, -2, 2.8, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.beginPath();
+        ctx.arc(eyeOffset, 5, 5, 0.1 * Math.PI, 0.9 * Math.PI);
+        ctx.stroke();
+      } else {
+        // 말벌에 쏘여서 퉁퉁 붓고 엉엉 우는 상태
+        const swell = Math.min(14, hitFrame * 0.6);
+        const shake = hitFrame < 25 ? Math.sin(hitFrame * 1.8) * 3 : 0;
+        ctx.translate(shake, 0);
+
+        // 몸통
+        ctx.fillStyle = '#3b82f6';
+        ctx.beginPath();
+        ctx.roundRect(-16, 20, 32, 22, 8);
+        ctx.fill();
+
+        // 퉁퉁 부어오른 울퉁불퉁 얼굴 & 볼
+        ctx.fillStyle = '#fca5a5';
+        ctx.beginPath();
+        ctx.arc(0, 0, player.r + swell, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.lineWidth = 3;
+        ctx.strokeStyle = '#b91c1c';
+        ctx.stroke();
+
+        // 양볼 퉁퉁 혹
+        ctx.fillStyle = '#f87171';
+        ctx.beginPath();
+        ctx.arc(-16 - swell * 0.4, 6, 11 + swell * 0.3, 0, Math.PI * 2);
+        ctx.arc(16 + swell * 0.4, 6, 11 + swell * 0.3, 0, Math.PI * 2);
+        ctx.fill();
+
+        // 찡그린 눈 (> <)
+        ctx.strokeStyle = '#450a0a';
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.moveTo(-16, -8); ctx.lineTo(-8, -3); ctx.lineTo(-16, 2);
+        ctx.moveTo(16, -8); ctx.lineTo(8, -3); ctx.lineTo(16, 2);
+        ctx.stroke();
+
+        // 엉엉 벌린 입
+        ctx.fillStyle = '#7f1d1d';
+        ctx.beginPath();
+        ctx.ellipse(0, 12, 10 + swell * 0.2, 8 + Math.sin(hitFrame * 0.4) * 2, 0, 0, Math.PI * 2);
+        ctx.fill();
+
+        // 혀
+        ctx.fillStyle = '#fb7185';
+        ctx.beginPath();
+        ctx.arc(0, 15, 5, 0, Math.PI, true);
+        ctx.fill();
+      }
+
+      ctx.restore();
+    }
+
+    function draw() {
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+      // 구름 배경
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.75)';
+      ctx.beginPath();
+      ctx.arc(70, 65, 22, 0, Math.PI * 2);
+      ctx.arc(95, 60, 28, 0, Math.PI * 2);
+      ctx.arc(122, 66, 20, 0, Math.PI * 2);
+      ctx.arc(290, 95, 20, 0, Math.PI * 2);
+      ctx.arc(315, 90, 25, 0, Math.PI * 2);
+      ctx.fill();
+
+      wasps.forEach(drawWasp);
+      drawPlayer();
+
+      // 엉엉 눈물 방울
+      ctx.fillStyle = '#38bdf8';
+      tears.forEach(t => {
+        ctx.beginPath();
+        ctx.arc(t.x, t.y, 4.5, 0, Math.PI * 2);
+        ctx.fill();
+      });
+
+      if (gameOver) {
+        ctx.fillStyle = 'rgba(17, 24, 39, 0.55)';
+        ctx.fillRect(25, 130, canvas.width - 50, 155);
+        ctx.strokeStyle = '#fbbf24';
+        ctx.lineWidth = 3;
+        ctx.strokeRect(25, 130, canvas.width - 50, 155);
+
+        ctx.fillStyle = '#fef08a';
+        ctx.font = 'bold 28px sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillText('아야! 말벌에 쏘였다! 😭', canvas.width / 2, 180);
+
+        ctx.fillStyle = '#ffffff';
+        ctx.font = 'bold 18px sans-serif';
+        ctx.fillText('얼굴이 퉁퉁 부어서 엉엉 우는 중...', canvas.width / 2, 215);
+        ctx.fillText('최종 점수: ' + score + '점', canvas.width / 2, 252);
+      }
+    }
+
+    function loop() {
+      update();
+      draw();
+      requestAnimationFrame(loop);
+    }
+
+    resetGame();
+    loop();
+  </script>
+</body>
+</html>
